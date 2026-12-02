@@ -32,13 +32,15 @@ def main():
     ap.add_argument("--varpi", type=float, default=1e-2)
     ap.add_argument("--T", type=int, default=3200)
     ap.add_argument("--folds", type=int, default=5)
+    ap.add_argument("--early-stop", action="store_true", help="stop when the top 30%% features are stable")
     ap.add_argument("--out", default=None, help="JSON file for the per-fold results")
     a = ap.parse_args()
 
     results = {}
     for f, (Xtr, Ytr, Xte, Yte) in enumerate(folds(a.dataset, a.folds, seed=SEED)):
         t0 = time.time()
-        scores = mfsir(standardize(Xtr), Ytr, alpha=a.alpha, beta=a.beta, varpi=a.varpi, T=a.T, seed=SEED + f)
+        scores = mfsir(standardize(Xtr), Ytr, alpha=a.alpha, beta=a.beta, varpi=a.varpi, T=a.T, seed=SEED + f,
+                       early_stop=a.early_stop)
         dt = time.time() - t0
         results[f] = {"seconds": dt, "scores": scores.tolist(),
                       "by_frac": {str(int(round(100 * r))): evaluate(scores, r, Xtr, Ytr, Xte, Yte) for r in FRACS}}

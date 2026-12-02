@@ -49,6 +49,8 @@ python run_mfsir.py --dataset medical --alpha 0.1 --beta 0.01 --varpi 1e-2 --T 3
 ```
 
 Default hyper-parameters: alpha = 0.1, beta = 0.01, varpi = 1e-2, T = 3200, l = ceil(q/2), 5-NN graph.
+With `--early-stop`, the iterations stop before T once the 30% top-ranked features no longer change
+(checked every 10 iterations, unchanged for 5 consecutive checks).
 The script prints the mean and standard deviation over the five folds of the eight measures at
 30% of the features, and stores the feature scores and the measures for 1% to 30% of the features
 in the JSON file given by `--out`.

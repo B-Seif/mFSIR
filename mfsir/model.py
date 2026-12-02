@@ -32,11 +32,13 @@ def spectral_norm_sq(X, n_iter=50, seed=0):
 
 
 def mfsir(X, Y, alpha=0.1, beta=0.01, varpi=1e-2, T=3200, l_frac=0.5, k=5, eta0=0.5, seed=0,
-          checkpoints=None):
+          checkpoints=None, early_stop=False):
     """Feature scores s_j = ||(G o H)_j:||_2 (4) after T iterations of Algorithm 1.
 
     X : standardized features (n, m); Y : binary labels (n, q).
     If `checkpoints` is a list of iteration counts, returns {t: scores} for each of them.
+    If `early_stop` is True, stops before T when the set of the 30% top-ranked features, checked every
+    10 iterations, is unchanged for 5 consecutive checks.
     """
     X = np.asarray(X, dtype=np.float64)
     Y = np.asarray(Y, dtype=np.float64)
@@ -51,28 +53,43 @@ def mfsir(X, Y, alpha=0.1, beta=0.01, varpi=1e-2, T=3200, l_frac=0.5, k=5, eta0=
     G = np.full((m, l), np.sqrt(2.0) * varpi)          # initialization (2)
     H = np.zeros((m, l))
     s2 = spectral_norm_sq(X)
-    XtX = X.T @ X if n > m else None
+    XW = np.zeros((n, l))                              # X (G o H), computed once per iteration
     stops = set(checkpoints) if checkpoints else {T}
+    n_top, top, same = int(np.ceil(0.3 * m)), None, 0
     out = {}
 
     for t in range(1, max(stops) + 1):
         # (G, H) update (5) with the step size (6); R is the gradient of 1/2 ||XW - V||_F^2 in W
+        R = X.T @ (XW - V)
+        eta = eta0 / (s2 * float(np.max(G * G + H * H)) + float(np.max(np.abs(R))) + 1e-12)
+        R *= eta
+        dG = R * H
+        H -= R * G
+        G -= dG
         W = G * H
-        R = XtX @ W - X.T @ V if XtX is not None else X.T @ (X @ W - V)
-        eta = eta0 / (s2 * float(np.max(G ** 2 + H ** 2)) + float(np.max(np.abs(R))) + 1e-12)
-        G, H = G - eta * (R * H), H - eta * (R * G)
+        XW = X @ W
 
         # V update (7)
-        W = G * H
-        grad_V = 2 * ((V - X @ W) + alpha * ((V @ B - Y) @ B.T) + beta * (L @ V))
+        grad_V = 2 * ((V - XW) + alpha * ((V @ B - Y) @ B.T) + beta * (L @ V))
         lam_V = 2 * (1 + alpha * float((B * B).sum()) + 2 * beta * max_deg)
-        V = np.maximum(V - grad_V / lam_V, 0.0)
+        V -= grad_V / lam_V
+        np.maximum(V, 0.0, out=V)
 
         # B update (8)
         grad_B = 2 * alpha * (V.T @ (V @ B - Y))
         lam_B = 2 * alpha * float((V * V).sum()) + 1e-12
-        B = np.maximum(B - grad_B / lam_B, 0.0)
+        B -= grad_B / lam_B
+        np.maximum(B, 0.0, out=B)
 
         if t in stops:
-            out[t] = np.sqrt(((G * H) ** 2).sum(axis=1))
+            out[t] = np.sqrt((W * W).sum(axis=1))
+        if early_stop and t % 10 == 0:
+            new = frozenset(np.argpartition(-np.sqrt((W * W).sum(axis=1)), n_top - 1)[:n_top].tolist())
+            same = same + 1 if new == top else 0
+            top = new
+            if same >= 5:
+                break
+    if early_stop:
+        scores = np.sqrt((W * W).sum(axis=1))
+        return {**out, t: scores} if checkpoints else scores
     return out if checkpoints else out[T]
